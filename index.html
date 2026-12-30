@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>استعلام الحسابات - Accounting</title>
+    <title>استعلام الحسابات والشيكات</title>
     <!-- مكتبة قراءة ملفات الإكسل -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
     <style>
@@ -70,7 +70,7 @@
             background: rgba(255, 255, 255, 0.35);
         }
 
-        /* أدوات البحث والاختيار */
+        /* أدوات اختيار الملف والبحث */
         .controls {
             background: var(--card);
             padding: 12px;
@@ -82,8 +82,12 @@
             gap: 10px;
         }
 
-        .input-group {
-            position: relative;
+        .field-label {
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--primary-dark);
+            margin-bottom: 4px;
+            display: block;
         }
 
         input[type="text"], select {
@@ -163,18 +167,33 @@
 
     <div class="header">
         <div class="header-info">
-            <h1>استعلام الحسابات</h1>
-            <div class="status" id="statusText">جاري الاتصال بملف accounting.xlsx...</div>
+            <h1>استعلام الحسابات والشيكات</h1>
+            <div class="status" id="statusText">اختر الملف المطلوب أو انتظر التحميل...</div>
         </div>
-        <button class="refresh-btn" onclick="loadExcelFromGitHub()" title="إعادة تحميل الملف">↻ تحديث</button>
+        <button class="refresh-btn" onclick="loadSelectedExcel()" title="إعادة تحميل الملف الحالي">↻ تحديث</button>
     </div>
 
-    <div class="controls" id="controlsSection" style="display: none;">
-        <input type="text" id="searchInput" placeholder="🔍 ابحث بالاسم أو رقم الحساب..." autocomplete="off">
-        <select id="sheetSelect">
-            <option value="">-- اختر الاسم من القائمة --</option>
-        </select>
-        <div class="sheet-count-badge" id="matchCount"></div>
+    <div class="controls">
+        <div>
+            <label class="field-label" for="fileSelect">📁 اختيار ملف الإكسل</label>
+            <select id="fileSelect"></select>
+        </div>
+
+        <div id="sheetControls" style="display: none; flex-direction: column; gap: 10px;">
+            <div>
+                <label class="field-label" for="searchInput">🔍 البحث في الشيتات</label>
+                <input type="text" id="searchInput" placeholder="ابحث بالاسم أو رقم الحساب أو الشيك..." autocomplete="off">
+            </div>
+
+            <div>
+                <label class="field-label" for="sheetSelect">📄 اختيار الشيت</label>
+                <select id="sheetSelect">
+                    <option value="">-- اختر الاسم من القائمة --</option>
+                </select>
+            </div>
+
+            <div class="sheet-count-badge" id="matchCount"></div>
+        </div>
     </div>
 
     <div class="viewer-wrapper" id="viewerArea">
@@ -182,116 +201,33 @@
     </div>
 
     <script>
-        // اسم ملف الإكسل في المستودع (تأكد من تطابق الاسم وحالة الأحرف)
-        const EXCEL_FILENAME = './accounting.xlsx';
+        // قائمة الملفات المتاحة في المستودع (أضف أي ملف جديد هنا مستقبلاً)
+        const AVAILABLE_FILES = [
+            { label: 'الحسابات (accounting.xlsx)', path: './accounting.xlsx' },
+            { label: 'الشيكات (Checks.xlsx)', path: './Checks.xlsx' }
+        ];
 
         let workbook = null;
         let allSheets = [];
 
+        const fileSelect = document.getElementById('fileSelect');
         const statusText = document.getElementById('statusText');
-        const controlsSection = document.getElementById('controlsSection');
+        const sheetControls = document.getElementById('sheetControls');
         const searchInput = document.getElementById('searchInput');
         const sheetSelect = document.getElementById('sheetSelect');
         const matchCount = document.getElementById('matchCount');
         const viewerArea = document.getElementById('viewerArea');
 
-        // تشغيل التحميل التلقائي عند فتح الصفحة
-        window.addEventListener('DOMContentLoaded', loadExcelFromGitHub);
-
-        async function loadExcelFromGitHub() {
-            statusText.textContent = "جاري جلب أحدث نسخة من accounting.xlsx...";
-            try {
-                // إضافة طابع زمني لتجاوز الكاش القديم في المتصفح
-                const response = await fetch(`${EXCEL_FILENAME}?v=${Date.now()}`, {
-                    cache: 'no-store'
-                });
-
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}`);
-                }
-
-                const buffer = await response.arrayBuffer();
-                workbook = XLSX.read(buffer, { type: 'array' });
-                allSheets = workbook.SheetNames;
-
-                const timeNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-                statusText.textContent = `تم التحميل بنجاح (${allSheets.length} شيت) • الساعة ${timeNow}`;
-
-                controlsSection.style.display = 'flex';
-                searchInput.value = '';
-                updateSheetDropdown(allSheets);
-
-                if (allSheets.length > 0) {
-                    sheetSelect.value = allSheets[0];
-                    displaySheet(allSheets[0]);
-                } else {
-                    viewerArea.innerHTML = '<div class="message-box">الملف فارغ ولا يحتوي على أي شيتات.</div>';
-                }
-
-            } catch (error) {
-                console.error(error);
-                statusText.textContent = "تعذر تحميل الملف";
-                viewerArea.innerHTML = `
-                    <div class="message-box">
-                        <div class="error-text">لم يتم العثور على ملف accounting.xlsx</div>
-                        <p>تأكد من وجود الملف بنفس الاسم وبالأحرف الصغيرة <b>accounting.xlsx</b> بجانب ملف <b>index.html</b> في المستودع، وأن GitHub Pages مفعّل.</p>
-                    </div>
-                `;
-            }
-        }
-
-        function updateSheetDropdown(sheetList) {
-            sheetSelect.innerHTML = '';
-            matchCount.textContent = `النتائج المعروضة: ${sheetList.length} من أصل ${allSheets.length}`;
-
-            if (sheetList.length === 0) {
+        function initFileDropdown() {
+            fileSelect.innerHTML = '';
+            AVAILABLE_FILES.forEach(file => {
                 const option = document.createElement('option');
-                option.value = '';
-                option.textContent = 'لا توجد نتائج مطابقة';
-                sheetSelect.appendChild(option);
-                return;
-            }
-
-            sheetList.forEach(name => {
-                const option = document.createElement('option');
-                option.value = name;
-                option.textContent = name;
-                sheetSelect.appendChild(option);
+                option.value = file.path;
+                option.textContent = file.label;
+                fileSelect.appendChild(option);
             });
-        }
 
-        // البحث النصي الفوري
-        searchInput.addEventListener('input', (e) => {
-            const keyword = e.target.value.trim().toLowerCase();
-            const filtered = allSheets.filter(name => name.toLowerCase().includes(keyword));
-            
-            updateSheetDropdown(filtered);
-
-            if (filtered.length > 0) {
-                sheetSelect.value = filtered[0];
-                displaySheet(filtered[0]);
-            } else {
-                viewerArea.innerHTML = '<div class="message-box">لا يوجد شيت يطابق كلمة البحث.</div>';
-            }
-        });
-
-        // التبديل من القائمة المنسدلة
-        sheetSelect.addEventListener('change', (e) => {
-            if (e.target.value) {
-                displaySheet(e.target.value);
-            }
-        });
-
-        // عرض الشيت المختار كجدول للقراءة فقط
-        function displaySheet(sheetName) {
-            const sheet = workbook.Sheets[sheetName];
-            if (!sheet) return;
-
-            const htmlTable = XLSX.utils.sheet_to_html(sheet, { editable: false });
-            viewerArea.innerHTML = htmlTable;
-            viewerArea.scrollTop = 0;
-            viewerArea.scrollLeft = 0;
-        }
-    </script>
-</body>
-</html>
+            // استرجاع آخر ملف اختاره المستخدم إن وجد
+            const savedPath = localStorage.getItem('selectedExcelFile');
+            if (savedPath && AVAILABLE_FILES.some(f => f.path === savedPath)) {
+                fileSelect.value
